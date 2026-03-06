@@ -81,20 +81,22 @@
     {
       "id": "router1",
       "position": {
-        "x": 80,
+        "x": 60,
         "y": 120
       },
       "icon": "pe",
-      "interfacePattern": "eth{n}"
+      "interfacePattern": "eth{n}",
+      "labelPosition": "top"
     },
     {
       "id": "router2",
       "position": {
-        "x": 200,
+        "x": 240,
         "y": 120
       },
       "icon": "pe",
-      "interfacePattern": "eth{n}"
+      "interfacePattern": "eth{n}",
+      "labelPosition": "top"
     },
     {
       "id": "router6",

@@ -30,30 +30,30 @@ topology:
     pc8:
       kind: linux
 
-    router1: 
+    router1:
       kind: arista_ceos
       labels:
         ansible-group: spine
-    router2: 
+    router2:
       kind: arista_ceos
       labels:
         ansible-group: spine
-    router3: 
+    router3:
       kind: arista_ceos
       labels:
         ansible-group: vteps
-    router4: 
+    router4:
       kind: arista_ceos
       labels:
-        ansible-group: vteps      
-    router5: 
+        ansible-group: vteps
+    router5:
       kind: arista_ceos
       labels:
-        ansible-group: vteps      
+        ansible-group: vteps
     router6:
       kind: arista_ceos
       labels:
-        ansible-group: vteps      
+        ansible-group: vteps
 
   links:
     - endpoints: [ "router6:eth1", "router2:eth1" ]

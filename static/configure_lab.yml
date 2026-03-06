@@ -1,4 +1,5 @@
-- name: Configure All PCs
+
+- name: Configure All PCs IPv4 Address's
   hosts: linux
   gather_facts: false
   vars: 
@@ -21,9 +22,7 @@
         ip addr add {{ pc_ips[inventory_hostname] }} dev eth1
         ip link set eth1 up
 
-
-
-- name: Configure VTEP Loopbacks
+- name: Configure Leaf's Loopback
   hosts: vteps
   become: true
   gather_facts: false
@@ -31,7 +30,6 @@
   vars: 
     ansible_connection: ansible.netcommon.network_cli
     ansible_network_os: arista.eos.eos 
-
     loopback_addrs:
       clab-arista-ansible-lab-router3: 1.1.1.3/32
       clab-arista-ansible-lab-router4: 1.1.1.4/32
@@ -45,8 +43,60 @@
             ipv4:
               - address: "{{ loopback_addrs[inventory_hostname] }}"
 
+- name: Configure And Create Vlan10 For Leaf's
+  hosts: vteps  
+  gather_facts: false
+  become: true
+  become_method: enable
+  vars: 
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos 
+  tasks:
+    - name: Create VLAN 10
+      arista.eos.eos_vlans:
+        config:
+          - vlan_id: 10
+            name: PC's
+    - name: Configure Vlan 10 For Interfaces 3 And 4
+      arista.eos.eos_l2_interfaces:
+        config:
+          - name: eth3
+            access:
+              vlan: 10
+          - name: eth4
+            access:
+              vlan: 10       
 
-- name: Configure Leaf's IPv4 
+- name: Configure Vxlan Interface And Static Flooding For Leaf's
+  hosts: vteps  
+  gather_facts: false
+  become: true
+  become_method: enable
+  vars: 
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos 
+    flood_ips:
+        clab-arista-ansible-lab-router3: 1.1.1.4 1.1.1.5 1.1.1.6
+        clab-arista-ansible-lab-router4: 1.1.1.3 1.1.1.5 1.1.1.6
+        clab-arista-ansible-lab-router5: 1.1.1.4 1.1.1.3 1.1.1.6
+        clab-arista-ansible-lab-router6: 1.1.1.4 1.1.1.5 1.1.1.3
+  tasks:
+    - name: Eanble Vxlan 1
+      arista.eos.eos_interfaces:
+        config:
+          - name: vxlan1
+            enabled: true
+
+    - name: Configure Vxlan1 interface settings
+      arista.eos.eos_config:
+        commands:
+          - vxlan source-interface Loopback0
+          - vxlan udp-port 4789
+          - vxlan vlan 10 vni 1010
+          - vxlan vlan 10 flood vtep {{ flood_ips[inventory_hostname] }}
+        parents: interface Vxlan1
+
+- name: Configure Leaf's Interfaces IPv4 Address's
   hosts: vteps
   become: true
   gather_facts: false
@@ -54,26 +104,16 @@
   vars: 
     ansible_connection: ansible.netcommon.network_cli
     ansible_network_os: arista.eos.eos 
-    loopback_addrs_spine1:
+    spine1_interface_addresses:
       clab-arista-ansible-lab-router3: 11.0.0.2/24
       clab-arista-ansible-lab-router4: 21.0.0.2/24
       clab-arista-ansible-lab-router5: 31.0.0.2/24
       clab-arista-ansible-lab-router6: 41.0.0.2/24
-    loopback_addrs_spine2:
+    spine2_interface_addresses:
       clab-arista-ansible-lab-router3: 12.0.0.2/24
       clab-arista-ansible-lab-router4: 22.0.0.2/24
       clab-arista-ansible-lab-router5: 32.0.0.2/24
-      clab-arista-ansible-lab-router6: 42.0.0.2/24      
-    underlay_nexthops_spine1:
-      clab-arista-ansible-lab-router3: 11.0.0.1
-      clab-arista-ansible-lab-router4: 21.0.0.1
-      clab-arista-ansible-lab-router5: 31.0.0.1
-      clab-arista-ansible-lab-router6: 41.0.0.1   
-    underlay_nexthops_spine2:
-      clab-arista-ansible-lab-router3: 12.0.0.1
-      clab-arista-ansible-lab-router4: 22.0.0.1
-      clab-arista-ansible-lab-router5: 32.0.0.1
-      clab-arista-ansible-lab-router6: 42.0.0.1            
+      clab-arista-ansible-lab-router6: 42.0.0.2/24              
   tasks: 
     - name: Configure Layer 3 Mode
       arista.eos.eos_interfaces:
@@ -89,19 +129,96 @@
       arista.eos.eos_config:
         commands:
           - ip routing
- 
 
     - name: Set Leaf's IPv4 Addr
       arista.eos.eos_l3_interfaces:
         config:
           - name: eth1
             ipv4:
-            - address: "{{ loopback_addrs_spine2[inventory_hostname] }}"
+            - address: "{{ spine2_interface_addresses[inventory_hostname] }}"
           - name: eth2
             ipv4:
-            - address: "{{ loopback_addrs_spine1[inventory_hostname] }}"
+            - address: "{{ spine1_interface_addresses[inventory_hostname] }}"
+        
+- name: Configure Spine's Interfaces IPv4 Address's
+  hosts: spine
+  become: true
+  gather_facts: false
+  become_method: enable
+  vars: 
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos 
 
+    leaf1_interface_addresses:
+      clab-arista-ansible-lab-router1: 41.0.0.1/24
+      clab-arista-ansible-lab-router2: 42.0.0.1/24
+    leaf2_interface_addresses:
+      clab-arista-ansible-lab-router1: 31.0.0.1/24
+      clab-arista-ansible-lab-router2: 32.0.0.1/24    
+    leaf3_interface_addresses:
+      clab-arista-ansible-lab-router1: 21.0.0.1/24
+      clab-arista-ansible-lab-router2: 22.0.0.1/24 
+    leaf4_interface_addresses:
+      clab-arista-ansible-lab-router1: 11.0.0.1/24
+      clab-arista-ansible-lab-router2: 12.0.0.1/24    
 
+  tasks:
+    - name: Configure Layer 3 Mode
+      arista.eos.eos_interfaces:
+        config:
+          - name: eth1
+            enabled: true
+            mode: layer3
+          - name: eth2
+            enabled: true
+            mode: layer3
+          - name: eth3
+            enabled: true
+            mode: layer3
+          - name: eth4
+            enabled: true
+            mode: layer3             
+    
+    - name: Enable IP Routing on Spines
+      arista.eos.eos_config:
+        commands:
+          - ip routing
+          
+    - name: Set Spine's IPv4 Addr
+      arista.eos.eos_l3_interfaces:
+        config:
+          - name: eth1
+            ipv4:
+            - address: "{{ leaf1_interface_addresses[inventory_hostname] }}"
+          - name: eth2
+            ipv4:
+            - address: "{{ leaf2_interface_addresses[inventory_hostname] }}"
+          - name: eth3
+            ipv4:
+            - address: "{{ leaf3_interface_addresses[inventory_hostname] }}"
+          - name: eth4
+            ipv4:
+            - address: "{{ leaf4_interface_addresses[inventory_hostname] }}"
+
+- name: Configure Leaf's Static Routes 
+  hosts: vteps
+  become: true
+  gather_facts: false
+  become_method: enable
+  vars: 
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos      
+    underlay_nexthops_spine1:
+      clab-arista-ansible-lab-router3: 11.0.0.1
+      clab-arista-ansible-lab-router4: 21.0.0.1
+      clab-arista-ansible-lab-router5: 31.0.0.1
+      clab-arista-ansible-lab-router6: 41.0.0.1   
+    underlay_nexthops_spine2:
+      clab-arista-ansible-lab-router3: 12.0.0.1
+      clab-arista-ansible-lab-router4: 22.0.0.1
+      clab-arista-ansible-lab-router5: 32.0.0.1
+      clab-arista-ansible-lab-router6: 42.0.0.1            
+  tasks: 
     - name: Set Static Routes for Underlay Reachability
       arista.eos.eos_static_routes:
         config:
@@ -148,9 +265,7 @@
                       - forward_router_address: "{{ underlay_nexthops_spine2[inventory_hostname] }}"
                         interface: Ethernet1    
 
-
-
-- name: Configure Spine's IPv4 
+- name: Configure Spines's Static Routes 
   hosts: spine
   become: true
   gather_facts: false
@@ -158,21 +273,6 @@
   vars: 
     ansible_connection: ansible.netcommon.network_cli
     ansible_network_os: arista.eos.eos 
-    loopback_addrs_leaf1:
-      clab-arista-ansible-lab-router1: 41.0.0.1/24
-      clab-arista-ansible-lab-router2: 42.0.0.1/24
-    loopback_addrs_leaf2:
-      clab-arista-ansible-lab-router1: 31.0.0.1/24
-      clab-arista-ansible-lab-router2: 32.0.0.1/24    
-    loopback_addrs_leaf3:
-      clab-arista-ansible-lab-router1: 21.0.0.1/24
-      clab-arista-ansible-lab-router2: 22.0.0.1/24 
-    loopback_addrs_leaf4:
-      clab-arista-ansible-lab-router1: 11.0.0.1/24
-      clab-arista-ansible-lab-router2: 12.0.0.1/24    
-
-
-
     nexthop_addrs_leaf1:
       clab-arista-ansible-lab-router1: 11.0.0.2
       clab-arista-ansible-lab-router2: 12.0.0.2
@@ -187,29 +287,7 @@
       clab-arista-ansible-lab-router2: 42.0.0.2  
 
 
-                       
   tasks:
-    - name: Configure Layer 3 Mode
-      arista.eos.eos_interfaces:
-        config:
-          - name: eth1
-            enabled: true
-            mode: layer3
-          - name: eth2
-            enabled: true
-            mode: layer3
-          - name: eth3
-            enabled: true
-            mode: layer3
-          - name: eth4
-            enabled: true
-            mode: layer3             
-    
-    - name: Enable IP Routing on Spines
-      arista.eos.eos_config:
-        commands:
-          - ip routing
-
     - name: Tell Spines where Loopbacks are
       arista.eos.eos_static_routes:
         config:
@@ -235,74 +313,6 @@
                       - forward_router_address: "{{ nexthop_addrs_leaf4[inventory_hostname] }}"
                         interface: Ethernet1
 
-    - name: Set Spine's IPv4 Addr
-      arista.eos.eos_l3_interfaces:
-        config:
-          - name: eth1
-            ipv4:
-            - address: "{{ loopback_addrs_leaf1[inventory_hostname] }}"
-          - name: eth2
-            ipv4:
-            - address: "{{ loopback_addrs_leaf2[inventory_hostname] }}"
-          - name: eth3
-            ipv4:
-            - address: "{{ loopback_addrs_leaf3[inventory_hostname] }}"
-          - name: eth4
-            ipv4:
-            - address: "{{ loopback_addrs_leaf4[inventory_hostname] }}"
 
+       
 
-
-- name: Configure Vlans 
-  hosts: vteps  
-  gather_facts: false
-  become: true
-  become_method: enable
-  vars: 
-    ansible_connection: ansible.netcommon.network_cli
-    ansible_network_os: arista.eos.eos 
-  tasks:
-    - name: Create VLAN 10
-      arista.eos.eos_vlans:
-        config:
-          - vlan_id: 10
-            name: PC's
-    - name: Configure Vlans For Interfaces 3 And 4
-      arista.eos.eos_l2_interfaces:
-        config:
-          - name: eth3
-            access:
-              vlan: 10
-          - name: eth4
-            access:
-              vlan: 10              
-
-
-- name: Configure VXLAN VTEP Interface
-  hosts: vteps  
-  gather_facts: false
-  become: true
-  become_method: enable
-  vars: 
-    ansible_connection: ansible.netcommon.network_cli
-    ansible_network_os: arista.eos.eos 
-    flood_ips:
-        clab-arista-ansible-lab-router3: 1.1.1.4 1.1.1.5 1.1.1.6
-        clab-arista-ansible-lab-router4: 1.1.1.3 1.1.1.5 1.1.1.6
-        clab-arista-ansible-lab-router5: 1.1.1.4 1.1.1.3 1.1.1.6
-        clab-arista-ansible-lab-router6: 1.1.1.4 1.1.1.5 1.1.1.3
-  tasks:
-    - name: Eanble Vxlan 1
-      arista.eos.eos_interfaces:
-        config:
-          - name: vxlan1
-            enabled: true
-
-    - name: Configure Vxlan1 interface settings
-      arista.eos.eos_config:
-        commands:
-          - vxlan source-interface Loopback0
-          - vxlan udp-port 4789
-          - vxlan vlan 10 vni 1010
-          - vxlan vlan 10 flood vtep {{ flood_ips[inventory_hostname] }}
-        parents: interface Vxlan1
