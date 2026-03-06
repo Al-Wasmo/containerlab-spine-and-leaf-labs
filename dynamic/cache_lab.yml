@@ -1,0 +1,56 @@
+- name: Configure Leafs BGP
+  hosts: vteps
+  become: true
+  gather_facts: false
+  become_method: enable
+  vars: 
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos  
+    bgp_as_numbers:
+      clab-arista-ansible-lab-router3: 203
+      clab-arista-ansible-lab-router4: 204
+      clab-arista-ansible-lab-router5: 205
+      clab-arista-ansible-lab-router6: 206
+    router_ids:
+      clab-arista-ansible-lab-router3: 1.1.1.3
+      clab-arista-ansible-lab-router4: 1.1.1.4
+      clab-arista-ansible-lab-router5: 1.1.1.5
+      clab-arista-ansible-lab-router6: 1.1.1.6
+    
+    remote_as_spine_1:
+      clab-arista-ansible-lab-router3: 11.0.0.1
+      clab-arista-ansible-lab-router4: 21.0.0.1
+      clab-arista-ansible-lab-router5: 31.0.0.1
+      clab-arista-ansible-lab-router6: 41.0.0.1  
+    remote_as_spine_2:
+      clab-arista-ansible-lab-router3: 12.0.0.1
+      clab-arista-ansible-lab-router4: 22.0.0.1
+      clab-arista-ansible-lab-router5: 32.0.0.1
+      clab-arista-ansible-lab-router6: 42.0.0.1     
+
+    loopback_addrs:
+      clab-arista-ansible-lab-router3: 1.1.1.3/32
+      clab-arista-ansible-lab-router4: 1.1.1.4/32
+      clab-arista-ansible-lab-router5: 1.1.1.5/32
+      clab-arista-ansible-lab-router6: 1.1.1.6/32    
+
+  tasks:
+    # reset bgp
+    - name: Reset BGP config on leafs
+      arista.eos.eos_config:
+        commands:
+          - no router bgp {{ bgp_as_numbers[inventory_hostname] }}
+
+    - name: Configure BGP global
+      arista.eos.eos_bgp_global:
+        config: 
+          as_number:  "{{ bgp_as_numbers[inventory_hostname] }}"
+          router_id:  "{{ router_ids[inventory_hostname] }}"
+          neighbors: 
+            - neighbor_address:  "{{ remote_as_spine_1[inventory_hostname] }}"
+              remote_as: "101"
+            - neighbor_address:  "{{ remote_as_spine_2[inventory_hostname] }}"
+              remote_as: "102"       
+          networks:
+            - address: "{{ loopback_addrs[inventory_hostname] }}"
+        state: merged

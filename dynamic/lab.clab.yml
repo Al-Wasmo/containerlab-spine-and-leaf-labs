@@ -1,0 +1,74 @@
+name: arista-ansible-lab
+topology:
+  kinds:
+    arista_ceos:
+      kind: arista_ceos
+      image: ceos:4.35.1F
+      labels:
+        ansible-group: routers
+    linux:
+      kind: linux
+      image: devdotnetorg/openssh-server:alpine
+      env:
+        USER_PASSWORD: root
+
+  nodes:
+    pc1:
+      kind: linux
+    pc2:
+      kind: linux
+    pc3:
+      kind: linux
+    pc4:
+      kind: linux
+    pc5:
+      kind: linux
+    pc6:
+      kind: linux
+    pc7:
+      kind: linux
+    pc8:
+      kind: linux
+
+    router1:
+      kind: arista_ceos
+      labels:
+        ansible-group: spine
+    router2:
+      kind: arista_ceos
+      labels:
+        ansible-group: spine
+    router3:
+      kind: arista_ceos
+      labels:
+        ansible-group: vteps
+    router4:
+      kind: arista_ceos
+      labels:
+        ansible-group: vteps
+    router5:
+      kind: arista_ceos
+      labels:
+        ansible-group: vteps
+    router6:
+      kind: arista_ceos
+      labels:
+        ansible-group: vteps
+
+  links:
+    - endpoints: [ "router6:eth1", "router2:eth1" ]
+    - endpoints: [ "router6:eth2", "router1:eth1" ]
+    - endpoints: [ "router5:eth1", "router2:eth2" ]
+    - endpoints: [ "router5:eth2", "router1:eth2" ]
+    - endpoints: [ "router4:eth1", "router2:eth3" ]
+    - endpoints: [ "router4:eth2", "router1:eth3" ]
+    - endpoints: [ "router3:eth1", "router2:eth4" ]
+    - endpoints: [ "router3:eth2", "router1:eth4" ]
+    - endpoints: [ "pc2:eth1", "router3:eth3" ]
+    - endpoints: [ "pc1:eth1", "router3:eth4" ]
+    - endpoints: [ "pc4:eth1", "router4:eth3" ]
+    - endpoints: [ "pc3:eth1", "router4:eth4" ]
+    - endpoints: [ "pc6:eth1", "router5:eth3" ]
+    - endpoints: [ "pc5:eth1", "router5:eth4" ]
+    - endpoints: [ "pc8:eth1", "router6:eth3" ]
+    - endpoints: [ "pc7:eth1", "router6:eth4" ]

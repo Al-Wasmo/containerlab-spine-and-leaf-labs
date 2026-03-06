@@ -1,0 +1,45 @@
+- name: Print ping result from PC1 to PC2
+  hosts: clab-arista-ansible-lab-pc1
+  gather_facts: false
+  tasks:
+    - name: Ping PC2 from PC1
+      shell: |
+        ping -c 3 11.0.0.4   
+      register: ping_result
+    - name: Show ping output
+      debug:
+        msg: "{{ ping_result.stdout_lines }}"
+
+- name: Print ping result from PC1 to PC8
+  hosts: clab-arista-ansible-lab-pc1
+  gather_facts: false
+  tasks:
+    - name: Ping PC2 from PC1
+      shell: |
+        ping -c 3 11.0.0.8   
+      register: ping_result
+    - name: Show ping output
+      debug:
+        msg: "{{ ping_result.stdout_lines }}"
+
+
+
+- name: Print MAC table on router3 and router6
+  hosts:
+    - clab-arista-ansible-lab-router3
+    - clab-arista-ansible-lab-router6
+  gather_facts: false
+  become: true
+  become_method: enable  
+  vars:
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos 
+  tasks:
+    - name: Show MAC address table
+      arista.eos.eos_command:
+        commands:
+          - show mac address-table vlan 10
+      register: mac_table
+    - name: Print MAC table output
+      debug:
+        msg: "{{ mac_table.stdout_lines }}"

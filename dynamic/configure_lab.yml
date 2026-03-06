@@ -1,0 +1,502 @@
+
+- name: Configure All PCs IPv4 Address's
+  hosts: linux
+  gather_facts: false
+  vars: 
+    pc_ips:
+      clab-arista-ansible-lab-pc1: 11.0.0.3/24
+      clab-arista-ansible-lab-pc2: 11.0.0.4/24
+
+      clab-arista-ansible-lab-pc3: 11.0.0.5/24
+      clab-arista-ansible-lab-pc4: 11.0.0.6/24
+      
+      clab-arista-ansible-lab-pc5: 11.0.0.7/24
+      clab-arista-ansible-lab-pc6: 11.0.0.8/24
+      
+      clab-arista-ansible-lab-pc7: 11.0.0.9/24
+      clab-arista-ansible-lab-pc8: 11.0.0.10/24
+  tasks: 
+    - name: Set IPv4 Addr's and Link Up
+      shell: |
+        ip addr flush dev eth1 || true
+        ip addr add {{ pc_ips[inventory_hostname] }} dev eth1
+        ip link set eth1 up
+
+- name: Configure Leafs Loopback
+  hosts: vteps
+  become: true
+  gather_facts: false
+  become_method: enable
+  vars: 
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos 
+    loopback_addrs:
+      clab-arista-ansible-lab-router3: 1.1.1.3/32
+      clab-arista-ansible-lab-router4: 1.1.1.4/32
+      clab-arista-ansible-lab-router5: 1.1.1.5/32
+      clab-arista-ansible-lab-router6: 1.1.1.6/32
+  tasks: 
+    - name: Set IPv4 Loopbacks Addr's
+      arista.eos.eos_l3_interfaces:
+        config:
+          - name: Loopback0
+            ipv4:
+              - address: "{{ loopback_addrs[inventory_hostname] }}"
+
+- name: Configure And Create Vlan10 For Leafs
+  hosts: vteps  
+  gather_facts: false
+  become: true
+  become_method: enable
+  vars: 
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos 
+  tasks:
+    - name: Create VLAN 10
+      arista.eos.eos_vlans:
+        config:
+          - vlan_id: 10
+            name: PC's
+    - name: Configure Vlan 10 For Interfaces 3 And 4
+      arista.eos.eos_l2_interfaces:
+        config:
+          - name: eth3
+            access:
+              vlan: 10
+          - name: eth4
+            access:
+              vlan: 10       
+
+- name: Configure Vxlan Interface Leafs
+  hosts: vteps  
+  gather_facts: false
+  become: true
+  become_method: enable
+  vars: 
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos 
+  tasks:
+    - name: Eanble Vxlan 1
+      arista.eos.eos_interfaces:
+        config:
+          - name: Vxlan1
+            enabled: true
+    - name: Configure Vxlan1 interface settings
+      arista.eos.eos_config:
+        commands:
+          - vxlan source-interface Loopback0
+          - vxlan udp-port 4789
+          - vxlan vlan 10 vni 1010
+          - no shutdown
+        parents: interface Vxlan1
+
+- name: Configure Leafs Interfaces IPv4 Address's
+  hosts: vteps
+  become: true
+  gather_facts: false
+  become_method: enable
+  vars: 
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos 
+    spine1_interface_addresses:
+      clab-arista-ansible-lab-router3: 11.0.0.2/24
+      clab-arista-ansible-lab-router4: 21.0.0.2/24
+      clab-arista-ansible-lab-router5: 31.0.0.2/24
+      clab-arista-ansible-lab-router6: 41.0.0.2/24
+    spine2_interface_addresses:
+      clab-arista-ansible-lab-router3: 12.0.0.2/24
+      clab-arista-ansible-lab-router4: 22.0.0.2/24
+      clab-arista-ansible-lab-router5: 32.0.0.2/24
+      clab-arista-ansible-lab-router6: 42.0.0.2/24              
+  tasks: 
+    - name: Configure Layer 3 Mode
+      arista.eos.eos_interfaces:
+        config:
+          - name: eth1
+            enabled: true
+            mode: layer3
+          - name: eth2
+            enabled: true
+            mode: layer3
+
+    - name: Enable IP Routing Global
+      arista.eos.eos_config:
+        commands:
+          - ip routing
+
+    - name: Set Leafs IPv4 Addr
+      arista.eos.eos_l3_interfaces:
+        config:
+          - name: eth1
+            ipv4:
+            - address: "{{ spine2_interface_addresses[inventory_hostname] }}"
+          - name: eth2
+            ipv4:
+            - address: "{{ spine1_interface_addresses[inventory_hostname] }}"
+        
+- name: Enable multi-agent Routing model
+  hosts: arista_ceos
+  become: true
+  gather_facts: false
+  become_method: enable
+  vars: 
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos  
+  tasks:
+    # this is required for evpn 
+    # and comes by default?
+    - name: Enable multi-agent routing model (required for EVPN)
+      arista.eos.eos_config:
+        commands:
+          - service routing protocols model multi-agent
+
+- name: Configure Spines Interfaces IPv4 Address's
+  hosts: spine
+  become: true
+  gather_facts: false
+  become_method: enable
+  vars: 
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos 
+
+    leaf1_interface_addresses:
+      clab-arista-ansible-lab-router1: 41.0.0.1/24
+      clab-arista-ansible-lab-router2: 42.0.0.1/24
+    leaf2_interface_addresses:
+      clab-arista-ansible-lab-router1: 31.0.0.1/24
+      clab-arista-ansible-lab-router2: 32.0.0.1/24    
+    leaf3_interface_addresses:
+      clab-arista-ansible-lab-router1: 21.0.0.1/24
+      clab-arista-ansible-lab-router2: 22.0.0.1/24 
+    leaf4_interface_addresses:
+      clab-arista-ansible-lab-router1: 11.0.0.1/24
+      clab-arista-ansible-lab-router2: 12.0.0.1/24    
+
+  tasks:
+    - name: Configure Layer 3 Mode
+      arista.eos.eos_interfaces:
+        config:
+          - name: eth1
+            enabled: true
+            mode: layer3
+          - name: eth2
+            enabled: true
+            mode: layer3
+          - name: eth3
+            enabled: true
+            mode: layer3
+          - name: eth4
+            enabled: true
+            mode: layer3             
+    
+    - name: Enable IP Routing on Spines
+      arista.eos.eos_config:
+        commands:
+          - ip routing
+
+          
+    - name: Set Spines IPv4 Addr
+      arista.eos.eos_l3_interfaces:
+        config:
+          - name: eth1
+            ipv4:
+            - address: "{{ leaf1_interface_addresses[inventory_hostname] }}"
+          - name: eth2
+            ipv4:
+            - address: "{{ leaf2_interface_addresses[inventory_hostname] }}"
+          - name: eth3
+            ipv4:
+            - address: "{{ leaf3_interface_addresses[inventory_hostname] }}"
+          - name: eth4
+            ipv4:
+            - address: "{{ leaf4_interface_addresses[inventory_hostname] }}"
+
+        state: merged
+
+- name: Configure Leafs BGP
+  hosts: vteps
+  become: true
+  gather_facts: false
+  become_method: enable
+  vars: 
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos  
+    bgp_as_numbers:
+      clab-arista-ansible-lab-router3: 203
+      clab-arista-ansible-lab-router4: 204
+      clab-arista-ansible-lab-router5: 205
+      clab-arista-ansible-lab-router6: 206
+    router_ids:
+      clab-arista-ansible-lab-router3: 1.1.1.3
+      clab-arista-ansible-lab-router4: 1.1.1.4
+      clab-arista-ansible-lab-router5: 1.1.1.5
+      clab-arista-ansible-lab-router6: 1.1.1.6
+    
+    remote_as_spine_1:
+      clab-arista-ansible-lab-router3: 11.0.0.1
+      clab-arista-ansible-lab-router4: 21.0.0.1
+      clab-arista-ansible-lab-router5: 31.0.0.1
+      clab-arista-ansible-lab-router6: 41.0.0.1  
+    remote_as_spine_2:
+      clab-arista-ansible-lab-router3: 12.0.0.1
+      clab-arista-ansible-lab-router4: 22.0.0.1
+      clab-arista-ansible-lab-router5: 32.0.0.1
+      clab-arista-ansible-lab-router6: 42.0.0.1     
+
+    loopback_addrs:
+      clab-arista-ansible-lab-router3: 1.1.1.3/32
+      clab-arista-ansible-lab-router4: 1.1.1.4/32
+      clab-arista-ansible-lab-router5: 1.1.1.5/32
+      clab-arista-ansible-lab-router6: 1.1.1.6/32    
+
+  tasks:
+    # reset bgp
+    - name: Reset BGP config on leafs
+      arista.eos.eos_config:
+        commands:
+          - no router bgp {{ bgp_as_numbers[inventory_hostname] }}
+
+    - name: Configure BGP global
+      arista.eos.eos_bgp_global:
+        config: 
+          as_number:  "{{ bgp_as_numbers[inventory_hostname] }}"
+          router_id:  "{{ router_ids[inventory_hostname] }}"
+          neighbors: 
+            - neighbor_address:  "{{ remote_as_spine_1[inventory_hostname] }}"
+              remote_as: "101"
+            - neighbor_address:  "{{ remote_as_spine_2[inventory_hostname] }}"
+              remote_as: "102"       
+          networks:
+            - address: "{{ loopback_addrs[inventory_hostname] }}"
+        state: merged
+
+- name: Configure Spines BGP
+  hosts: spine
+  become: true
+  gather_facts: false
+  become_method: enable
+  vars: 
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos  
+    bgp_as_numbers:
+      clab-arista-ansible-lab-router1: 101
+      clab-arista-ansible-lab-router2: 102
+    router_ids:
+      clab-arista-ansible-lab-router1: 1.1.1.1
+      clab-arista-ansible-lab-router2: 1.1.1.2
+    
+    remote_as_leaf_1:
+      clab-arista-ansible-lab-router1: 11.0.0.2
+      clab-arista-ansible-lab-router2: 12.0.0.2
+    remote_as_leaf_2:
+      clab-arista-ansible-lab-router1: 21.0.0.2
+      clab-arista-ansible-lab-router2: 22.0.0.2    
+    remote_as_leaf_3:
+      clab-arista-ansible-lab-router1: 31.0.0.2
+      clab-arista-ansible-lab-router2: 32.0.0.2    
+    remote_as_leaf_4:
+      clab-arista-ansible-lab-router1: 41.0.0.2
+      clab-arista-ansible-lab-router2: 42.0.0.2          
+
+  tasks:
+    # reset bgp
+    - name: Reset BGP config on spines
+      arista.eos.eos_config:
+        commands:
+          - no router bgp {{ bgp_as_numbers[inventory_hostname] }}
+
+    - name: Configure BGP global
+      arista.eos.eos_bgp_global:
+        config: 
+          as_number:  "{{ bgp_as_numbers[inventory_hostname] }}"
+          router_id:  "{{ router_ids[inventory_hostname] }}"
+          neighbors: 
+            - neighbor_address:  "{{ remote_as_leaf_1[inventory_hostname] }}"
+              remote_as: "203"
+            - neighbor_address:  "{{ remote_as_leaf_2[inventory_hostname] }}"
+              remote_as: "204"
+            - neighbor_address:  "{{ remote_as_leaf_3[inventory_hostname] }}"
+              remote_as: "205"              
+            - neighbor_address:  "{{ remote_as_leaf_4[inventory_hostname] }}"
+              remote_as: "206"              
+        state: overridden
+
+- name: Configure Leafs BGP EVPN Overlay And Community
+  hosts: vteps
+  become: true
+  gather_facts: false
+  become_method: enable
+  vars: 
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos  
+    bgp_as_numbers:
+      clab-arista-ansible-lab-router3: 203
+      clab-arista-ansible-lab-router4: 204
+      clab-arista-ansible-lab-router5: 205
+      clab-arista-ansible-lab-router6: 206
+    remote_as_spine_1:
+      clab-arista-ansible-lab-router3: 11.0.0.1
+      clab-arista-ansible-lab-router4: 21.0.0.1
+      clab-arista-ansible-lab-router5: 31.0.0.1
+      clab-arista-ansible-lab-router6: 41.0.0.1  
+    remote_as_spine_2:
+      clab-arista-ansible-lab-router3: 12.0.0.1
+      clab-arista-ansible-lab-router4: 22.0.0.1
+      clab-arista-ansible-lab-router5: 32.0.0.1
+      clab-arista-ansible-lab-router6: 42.0.0.1     
+
+  tasks:
+    - name: Configure BGP Extended Community
+      arista.eos.eos_bgp_global:
+        config: 
+          as_number:  "{{ bgp_as_numbers[inventory_hostname] }}"
+          neighbors: 
+            # i should merge it with the first config, but i want to split the steps
+            - neighbor_address:  "{{ remote_as_spine_1[inventory_hostname] }}"
+              send_community: 
+                community_attribute: "extended"
+            - neighbor_address:  "{{ remote_as_spine_2[inventory_hostname] }}"
+              send_community: 
+                community_attribute: "extended"
+
+    - name: Configure BGP EVPN
+      arista.eos.eos_config:
+        commands:
+          - neighbor {{ remote_as_spine_1[inventory_hostname] }} activate
+          - neighbor {{ remote_as_spine_2[inventory_hostname] }} activate
+        parents:
+          - router bgp {{ bgp_as_numbers[inventory_hostname] }}
+          - address-family evpn          
+
+- name: Configure Spines BGP EVPN Overlay
+  hosts: spine
+  become: true
+  gather_facts: false
+  become_method: enable
+  vars: 
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos  
+    bgp_as_numbers:
+      clab-arista-ansible-lab-router1: 101
+      clab-arista-ansible-lab-router2: 102
+
+    remote_as_leaf_1:
+      clab-arista-ansible-lab-router1: 11.0.0.2
+      clab-arista-ansible-lab-router2: 12.0.0.2
+    remote_as_leaf_2:
+      clab-arista-ansible-lab-router1: 21.0.0.2
+      clab-arista-ansible-lab-router2: 22.0.0.2    
+    remote_as_leaf_3:
+      clab-arista-ansible-lab-router1: 31.0.0.2
+      clab-arista-ansible-lab-router2: 32.0.0.2    
+    remote_as_leaf_4:
+      clab-arista-ansible-lab-router1: 41.0.0.2
+      clab-arista-ansible-lab-router2: 42.0.0.2
+              
+  tasks:
+    - name: Configure BGP Extended Community
+      arista.eos.eos_bgp_global:
+        config: 
+          as_number:  "{{ bgp_as_numbers[inventory_hostname] }}"
+          neighbors: 
+            - neighbor_address:  "{{ remote_as_leaf_1[inventory_hostname] }}"
+              send_community: 
+                community_attribute: "extended"
+            - neighbor_address:  "{{ remote_as_leaf_2[inventory_hostname] }}"
+              send_community: 
+                community_attribute: "extended"
+            - neighbor_address:  "{{ remote_as_leaf_3[inventory_hostname] }}"
+              send_community: 
+                community_attribute: "extended"                
+            - neighbor_address:  "{{ remote_as_leaf_4[inventory_hostname] }}"
+              send_community: 
+                community_attribute: "extended"
+
+    - name: Configure BGP EVPN
+      arista.eos.eos_config:
+        commands: 
+          - neighbor {{ remote_as_leaf_1[inventory_hostname] }} activate
+          - neighbor {{ remote_as_leaf_1[inventory_hostname] }} next-hop-unchanged
+
+          - neighbor {{ remote_as_leaf_2[inventory_hostname] }} activate
+          - neighbor {{ remote_as_leaf_2[inventory_hostname] }} next-hop-unchanged
+
+          - neighbor {{ remote_as_leaf_3[inventory_hostname] }} activate
+          - neighbor {{ remote_as_leaf_3[inventory_hostname] }} next-hop-unchanged
+
+          - neighbor {{ remote_as_leaf_4[inventory_hostname] }} activate
+          - neighbor {{ remote_as_leaf_4[inventory_hostname] }} next-hop-unchanged
+
+        parents:
+          - router bgp {{ bgp_as_numbers[inventory_hostname] }}
+          - address-family evpn
+
+- name: Configure Leafs BGP EVPN Overlay RD, RT And redistribution
+  hosts: vteps
+  become: true
+  gather_facts: false
+  become_method: enable
+  vars: 
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos  
+    bgp_as_numbers:
+      clab-arista-ansible-lab-router3: "203"
+      clab-arista-ansible-lab-router4: "204"
+      clab-arista-ansible-lab-router5: "205"
+      clab-arista-ansible-lab-router6: "206"
+
+    loopback_addrs:
+      clab-arista-ansible-lab-router3: 1.1.1.3
+      clab-arista-ansible-lab-router4: 1.1.1.4
+      clab-arista-ansible-lab-router5: 1.1.1.5
+      clab-arista-ansible-lab-router6: 1.1.1.6         
+  tasks:
+    - name: Configure EVPN VLAN Advertisement
+      arista.eos.eos_config:
+        commands: 
+          - rd {{ loopback_addrs[inventory_hostname] }}:10
+          - route-target both 10:1010
+          - redistribute learned
+        parents:
+          - router bgp {{ bgp_as_numbers[inventory_hostname] }}
+          - vlan 10
+
+- name: Enable BGP ECMP on Leafs
+  hosts: vteps
+  become: true
+  gather_facts: false
+  become_method: enable
+  vars:
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos
+    bgp_as_numbers:
+      clab-arista-ansible-lab-router3: 203
+      clab-arista-ansible-lab-router4: 204
+      clab-arista-ansible-lab-router5: 205
+      clab-arista-ansible-lab-router6: 206
+  tasks:
+    - name: Configure ECMP load balancing
+      arista.eos.eos_config:
+        commands:
+          - maximum-paths 2 ecmp 2
+        parents:
+          - router bgp {{ bgp_as_numbers[inventory_hostname] }}
+
+- name: Enable BGP ECMP on Spines
+  hosts: spine
+  become: true
+  gather_facts: false
+  become_method: enable
+  vars:
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos
+    bgp_as_numbers:
+      clab-arista-ansible-lab-router1: 101
+      clab-arista-ansible-lab-router2: 102
+  tasks:
+    - name: Configure ECMP load balancing
+      arista.eos.eos_config:
+        commands:
+          - maximum-paths 4 ecmp 4
+        parents:
+          - router bgp {{ bgp_as_numbers[inventory_hostname] }}          
