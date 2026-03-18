@@ -15,12 +15,22 @@
       
       clab-arista-ansible-lab-pc7: 12.0.0.9/24
       clab-arista-ansible-lab-pc8: 12.0.0.10/24
+    pc_gws:
+      clab-arista-ansible-lab-pc1: 11.0.0.1
+      clab-arista-ansible-lab-pc2: 11.0.0.1
+      clab-arista-ansible-lab-pc3: 11.0.0.1
+      clab-arista-ansible-lab-pc4: 11.0.0.1
+      clab-arista-ansible-lab-pc5: 11.0.0.1
+      clab-arista-ansible-lab-pc6: 11.0.0.1
+      clab-arista-ansible-lab-pc7: 12.0.0.1
+      clab-arista-ansible-lab-pc8: 12.0.0.1
   tasks: 
     - name: Set IPv4 Addr's and Link Up
       shell: |
         ip addr flush dev eth1 || true
         ip addr add {{ pc_ips[inventory_hostname] }} dev eth1
         ip link set eth1 up
+        ip route replace default via {{ pc_gws[inventory_hostname] }} dev eth1
 
 - name: Configure Leafs Loopback
   hosts: vteps
@@ -104,7 +114,9 @@
         commands:
           - vxlan source-interface Loopback0
           - vxlan udp-port 4789
+          - no vxlan vlan 2 vni 1002
           - vxlan vlan 10 vni 1010
+          - vxlan vrf TENANT1 vni 5000
           - no shutdown
         parents: interface Vxlan1
       when: inventory_hostname != "clab-arista-ansible-lab-router6"
@@ -115,8 +127,41 @@
           - vxlan udp-port 4789
           - no vxlan vlan 10 vni 1010
           - vxlan vlan 2 vni 1002
+          - vxlan vrf TENANT1 vni 5000
           - no shutdown
         parents: interface Vxlan1
+      when: inventory_hostname == "clab-arista-ansible-lab-router6"
+
+- name: Configure Tenant VRF and SVI Gateways On Leafs
+  hosts: vteps
+  gather_facts: false
+  become: true
+  become_method: enable
+  vars:
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: arista.eos.eos
+  tasks:
+    - name: Configure tenant VRF globals
+      arista.eos.eos_config:
+        commands:
+          - vrf instance TENANT1
+          - ip routing vrf TENANT1
+          - ip virtual-router mac-address 00:1c:73:00:00:99
+    - name: Configure VLAN10 SVI gateway on router3-router5
+      arista.eos.eos_config:
+        commands:
+          - vrf TENANT1
+          - ip address virtual 11.0.0.1/24
+          - no shutdown
+        parents: interface Vlan10
+      when: inventory_hostname != "clab-arista-ansible-lab-router6"
+    - name: Configure VLAN2 SVI gateway on router6
+      arista.eos.eos_config:
+        commands:
+          - vrf TENANT1
+          - ip address virtual 12.0.0.1/24
+          - no shutdown
+        parents: interface Vlan2
       when: inventory_hostname == "clab-arista-ansible-lab-router6"
 
 - name: Configure Leafs Interfaces IPv4 Address's
@@ -507,6 +552,16 @@
           - router bgp {{ bgp_as_numbers[inventory_hostname] }}
           - vlan 2
       when: inventory_hostname == "clab-arista-ansible-lab-router6"
+    - name: Configure EVPN L3VNI advertisement for tenant VRF
+      arista.eos.eos_config:
+        commands:
+          - rd {{ loopback_addrs[inventory_hostname] }}:5000
+          - route-target import evpn 5000:5000
+          - route-target export evpn 5000:5000
+          - redistribute connected
+        parents:
+          - router bgp {{ bgp_as_numbers[inventory_hostname] }}
+          - vrf TENANT1
 
 - name: Enable BGP ECMP on Leafs
   hosts: vteps
