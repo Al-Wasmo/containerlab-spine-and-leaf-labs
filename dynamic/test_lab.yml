@@ -14,9 +14,9 @@
   hosts: clab-arista-ansible-lab-pc1
   gather_facts: false
   tasks:
-    - name: Ping PC2 from PC1
+    - name: Ping PC2 from PC8
       shell: |
-        ping -c 3 11.0.0.8   
+        ping -c 3 11.0.0.10
       register: ping_result
     - name: Show ping output
       debug:
